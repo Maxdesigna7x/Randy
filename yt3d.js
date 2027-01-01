@@ -1,7 +1,13 @@
 // Lightweight (~3KB) shared WebGL SDF raymarched 3D glossy YouTube icon
 // with real surface normals, studio softbox reflections, Fresnel clearcoat,
 // raised rounded play triangle, and smooth 3D look-at mouse tracking.
-;(()=>{
+;(function initVideoIcon(){
+ // Touch layouts use the static front view. Avoid creating a second WebGL context.
+ const touch=matchMedia('(hover:none),(pointer:coarse)')
+ if(touch.matches){
+  touch.addEventListener('change',initVideoIcon,{once:true})
+  return
+ }
  const canvas=document.createElement('canvas')
  canvas.className='yt3d-canvas'
  canvas.width=canvas.height=320

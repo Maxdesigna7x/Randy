@@ -14,6 +14,7 @@ addEventListener('beforeunload',()=>{window.scrollTo(0,0)})
 
 const sections=all('section'), ticks=all('.ruler a')
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
+const touchLayout=matchMedia('(hover:none),(pointer:coarse)')
 const pad=n=>String(n).padStart(2,'0')
 const behavior=()=>motion.matches?'instant':'smooth'
 
@@ -30,7 +31,7 @@ for(const cap of all('.caption')){
 // Shake-to-Preview controller for programs (E01-E09) + ModelBuilder (D05)
 // Shake guide remains permanently visible on desktop; on mobile/touch tap opens, tap-outside or scroll closes
 // Multi-view previews support mouse drag in a loop + 1s auto-advance
-const previewClosers=[]
+const previewClosers=new Set()
 function closeAllPreviews(){previewClosers.forEach(fn=>fn())}
 
 function setScreenView(art,idx){
@@ -79,6 +80,7 @@ for(const art of all('.has-screen .art')){
   if(!art.classList.contains('preview-open')){
    setScreenView(art,0)
    art.classList.add('preview-open')
+   previewClosers.add(closePreview)
    startAuto()
   }else{
    const cur=Number(art.dataset.viewIndex||0)
@@ -86,19 +88,18 @@ for(const art of all('.has-screen .art')){
     setScreenView(art,cur+1)
     startAuto()
    }else{
-    stopAuto()
-    art.classList.remove('preview-open')
-    setScreenView(art,0)
+    closePreview()
    }
   }
  }
 
  const closePreview=()=>{
+  previewClosers.delete(closePreview)
   stopAuto()
   art.classList.remove('preview-open')
   setScreenView(art,0)
  }
- previewClosers.push(closePreview)
+
 
  // Drag-to-slide in a loop on multi-view previews
  if(frame&&viewsCount>1){
@@ -189,28 +190,53 @@ for(const art of all('.has-screen .art')){
 document.addEventListener('pointerdown',e=>{
  if(!e.target.closest('.has-screen .art.preview-open'))closeAllPreviews()
 },{passive:true})
-addEventListener('scroll',()=>{if($('.has-screen .art.preview-open'))closeAllPreviews()},{passive:true})
+addEventListener('scroll',closeAllPreviews,{passive:true})
 
 // Scroll choreography: Hero lens rises in front of RANDY, sections vary transitions with zero hard cuts
+const animatedParts=sections.map(s=>s.matches('section.single')?
+ [...s.querySelectorAll('.art,.copy')]:[])
 let active=-1,queued=false
+let stageHeight=0,bounds=[],stops=[],nearby=new Set()
+// Only resize and motion preferences affect the fixed section geometry.
+function measure(){
+ const y=scrollY
+ stageHeight=sections[0].firstElementChild.offsetHeight||innerHeight
+ bounds=sections.map(section=>{
+  const rect=section.getBoundingClientRect()
+  return {start:rect.top+y,end:rect.bottom+y,height:rect.height}
+ })
+ stops=bounds.map(b=>Math.round(b.start))
+ if(!motion.matches)stops.splice(1,0,Math.round((bounds[0].height-stageHeight)*.58))
+ draw()
+}
 function draw(){
  queued=false
- const height=sections[0].firstElementChild.offsetHeight||innerHeight
- let current=0
- const rects=sections.map(s=>s.getBoundingClientRect())
- rects.forEach((rect,i)=>{
-  const {top,bottom}=rect
-  if(top<=height*.5)current=i
-  if(top>height*1.3||bottom<-.3*height){
-   sections[i].classList.remove('in-view')
-   return
+ const height=stageHeight,y=scrollY
+ let current=Math.max(0,active)
+ while(current>0&&bounds[current].start>y+height*.5)current--
+ while(current+1<bounds.length&&bounds[current+1].start<=y+height*.5)current++
+ if(current!==active){
+  const next=new Set(sections.slice(Math.max(0,current-1),current+2))
+  for(const section of nearby){
+   if(!next.has(section))section.classList.remove('nearby','in-view')
   }
+  for(const section of next){
+   if(!nearby.has(section))section.classList.add('nearby')
+  }
+  nearby=next
+ }
+ for(let i=Math.max(0,current-1);i<=Math.min(current+1,sections.length-1);i++){
+  const rect=bounds[i],top=rect.start-y,bottom=rect.end-y
   const s=sections[i]
+  if(top>height*1.3||bottom<-.3*height){
+   s.classList.remove('in-view')
+   continue
+  }
   if(i===0){
    if(motion.matches){
     s.style.setProperty('--hero',1)
     s.style.setProperty('--hero-exit',0)
-    s.style.setProperty('--fade',1)
+    s.firstElementChild.style.opacity='1'
    }else{
     const travel=Math.max(1,rect.height-height)
     const raw=clamp(-top/travel,0,1)
@@ -219,23 +245,31 @@ function draw(){
     const heroExit=clamp((raw-.58)/.42,0,1)
     s.style.setProperty('--hero',hero.toFixed(4))
     s.style.setProperty('--hero-exit',heroExit.toFixed(4))
-    s.style.setProperty('--fade',Math.max(0,1-Math.pow(heroExit,1.5)).toFixed(4))
+    s.firstElementChild.style.opacity=Math.max(0,1-Math.pow(heroExit,1.5)).toFixed(4)
    }
    s.classList.toggle('in-view',top>-rect.height*.85)
-   return
+   continue
   }
   const exit=clamp(1-bottom/height,0,1)
   const enter=clamp(top/height,0,1)
   const t=motion.matches?0:exit-enter
   const abs=Math.abs(t)
   const fade=motion.matches?1:Math.max(0,1-Math.pow(Math.min(1,abs*1.42),1.45))
-  s.style.setProperty('--t',t.toFixed(4))
-  s.style.setProperty('--abs',abs.toFixed(4))
-  s.style.setProperty('--shift',Math.round(t*height*.16)+'px')
-  s.style.setProperty('--zoom',(1+t*.1).toFixed(4))
-  s.style.setProperty('--fade',fade.toFixed(4))
+  // Limit style invalidation to the moving layers, not every caption word.
   s.classList.toggle('in-view',abs<.48)
- })
+  if(rect.lastT===t)continue
+  rect.lastT=t
+  s.firstElementChild.style.opacity=fade.toFixed(4)
+  if(s.matches('.cover,.arch')){
+   s.style.setProperty('--shift',Math.round(t*height*.16)+'px')
+   s.style.setProperty('--zoom',(1+t*.1).toFixed(4))
+  }else{
+   for(const part of animatedParts[i]){
+    part.style.setProperty('--t',t.toFixed(4))
+    part.style.setProperty('--abs',abs.toFixed(4))
+   }
+  }
+ }
  if(current===active)return
  active=current
  window.refreshLevels?.()
@@ -254,22 +288,14 @@ function draw(){
 }
 function update(){if(!queued){queued=true;requestAnimationFrame(draw)}}
 addEventListener('scroll',update,{passive:true})
-motion.addEventListener('change',update)
-draw()
+motion.addEventListener('change',measure)
+new ResizeObserver(measure).observe(sections[0].firstElementChild)
+measure()
 
-// Unified Discrete Snap Scroll starting from the very top:
-// Stop 0: RANDY clear -> Stop 1: Lens rises over RANDY -> Stop 2: Software -> ... -> Contact
-// Mouse wheel: zero flicker; small ticks do nothing, large scrolls glide smoothly to next/prev stop.
-// Touch: live finger-follow drag with elastic bounce-back if released short of threshold.
+// Touch uses CSS snap points. The desktop wheel keeps its discrete easing.
 let snapAnim=0, isSnapping=false, wheelAccum=0, wheelResetTimer=0, snapLockUntil=0
-
 let snapIndex=0
-function getStops(){
- if(motion.matches)return sections.map(s=>s.offsetTop)
- const h=sections[0].firstElementChild.offsetHeight||innerHeight
- const heroLensY=Math.round(Math.max(1,sections[0].offsetHeight-h)*0.58)
- return [0, heroLensY, ...sections.slice(1).map(s=>s.offsetTop)]
-}
+function getStops(){return stops}
 
 function nearestStopIndex(stops){
  let best=0, bestDist=Infinity
@@ -300,7 +326,10 @@ function snapToStop(idx,duration=620){
  const stops=getStops()
  snapIndex=clamp(idx,0,stops.length-1)
  const target=stops[snapIndex]
- if(motion.matches){window.scrollTo(0,target);return}
+ if(motion.matches||touchLayout.matches){
+  window.scrollTo({top:target,behavior:behavior()})
+  return
+ }
  isSnapping=true
  animateScrollTo(target,duration,()=>{
   isSnapping=false
@@ -336,57 +365,29 @@ addEventListener('wheel',e=>{
  }
 },{passive:false})
 
-// Touch vertical drag: moves screen live with finger; snaps if past threshold, bounces back if short
-let tActive=false, tStartX=0, tStartY=0, tStartScroll=0, tLocked=false, tLastY=0, tLastT=0, tVel=0
+// Keep the original short-swipe threshold without intercepting native panning.
+// One native smooth scroll on release also prevents a long fling skipping stops.
+let swipe=null
 addEventListener('touchstart',e=>{
- if(motion.matches||$('dialog[open]')||e.touches.length!==1)return
- if(e.target.closest('#C02 canvas, .ruler, .viewer-stage'))return
- cancelAnimationFrame(snapAnim)
- isSnapping=false
- tActive=true; tLocked=false
- tStartX=e.touches[0].clientX
- tStartY=tLastY=e.touches[0].clientY
- tStartScroll=scrollY
- tLastT=performance.now(); tVel=0
+ swipe=null
+ if(!touchLayout.matches||motion.matches||e.touches.length!==1||
+    e.target.closest('dialog,#C02 canvas,.ruler')||$('dialog[open]'))return
+ const {clientX:x,clientY:y}=e.touches[0]
+ swipe={x,y,time:e.timeStamp,index:nearestStopIndex(stops)}
 },{passive:true})
-
-addEventListener('touchmove',e=>{
- if(!tActive||e.touches.length!==1)return
- const x=e.touches[0].clientX, y=e.touches[0].clientY
- const dx=x-tStartX, dy=y-tStartY
- if(!tLocked){
-  if(Math.abs(dx)>Math.abs(dy)&&Math.abs(dx)>10){tActive=false;return}
-  if(Math.abs(dy)>8)tLocked=true
- }
- if(!tLocked)return
- e.preventDefault()
- const now=performance.now()
- const dt=Math.max(1,now-tLastT)
- tVel=(y-tLastY)/dt
- tLastY=y; tLastT=now
- const maxScroll=Math.max(0,document.documentElement.scrollHeight-innerHeight)
- window.scrollTo(0,clamp(tStartScroll-dy,0,maxScroll))
-},{passive:false})
-
-const endTouch=()=>{
- if(!tActive)return
- tActive=false
- if(!tLocked)return
- const dy=tLastY-tStartY
- const stops=getStops()
- const baseIdx=stops.reduce((best,v,i)=>Math.abs(tStartScroll-v)<Math.abs(tStartScroll-stops[best])?i:best,0)
- const threshold=innerHeight*0.18
- if(dy<-threshold||tVel<-0.45){
-  snapToStop(clamp(baseIdx+1,0,stops.length-1),480)
- }else if(dy>threshold||tVel>0.45){
-  snapToStop(clamp(baseIdx-1,0,stops.length-1),480)
- }else{
-  // Didn't reach threshold -> bounce smoothly back to current stop
-  snapToStop(baseIdx,360)
- }
-}
-addEventListener('touchend',endTouch,{passive:true})
-addEventListener('touchcancel',endTouch,{passive:true})
+addEventListener('touchcancel',()=>{swipe=null},{passive:true})
+addEventListener('touchend',e=>{
+ const start=swipe
+ swipe=null
+ if(!start||e.touches.length||!e.changedTouches.length)return
+ const finger=e.changedTouches[0]
+ const dy=start.y-finger.clientY
+ if(Math.abs(dy)<9||Math.abs(dy)<Math.abs(start.x-finger.clientX))return
+ const speed=Math.abs(dy)/Math.max(1,e.timeStamp-start.time)
+ const advance=Math.abs(dy)>stageHeight*.18||speed>.45
+ const index=clamp(start.index+(advance?Math.sign(dy):0),0,stops.length-1)
+ window.scrollTo({top:stops[index],behavior:'smooth'})
+},{passive:true})
 
 // Draggable sidebar ruler: click a tick/icon to jump, or drag vertically to scrub scroll
 const ruler=$('.ruler'), dragTip=$('.ruler-drag-tip')
@@ -413,6 +414,7 @@ if(ruler){
    cancelAnimationFrame(snapAnim)
    isSnapping=false
    moved=true
+   document.documentElement.classList.add('scrubbing')
    ruler.classList.add('dragging')
    try{ruler.setPointerCapture(e.pointerId)}catch{}
   }
@@ -427,7 +429,9 @@ if(ruler){
   if(ruler.hasPointerCapture(e.pointerId))ruler.releasePointerCapture(e.pointerId)
   if(moved){
    ruler.classList.remove('dragging')
-   if(e.pointerType==='touch')snapToStop(nearestStopIndex(getStops()),300)
+   const target=nearestStopIndex(stops)
+   document.documentElement.classList.remove('scrubbing')
+   if(e.pointerType==='touch')snapToStop(target,300)
    suppressClick=true
    setTimeout(()=>suppressClick=false,60)
   }
@@ -456,7 +460,7 @@ function bindArchComparison(scope){
   art.addEventListener('pointermove',e=>{
    if(!e.isPrimary)return
    if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>5)dragged=true
-   if(e.pointerType==='touch'&&(!press||!dragged))return
+   if(e.pointerType==='touch'&&(!press||!dragged||Math.abs(e.clientY-press.y)>Math.abs(e.clientX-press.x)))return
    clearTimeout(returnTimer)
    art.classList.remove('returning')
    const r=art.getBoundingClientRect()
@@ -595,7 +599,11 @@ function setupInfiniteRail(r){
  railControllers.set(r,{originals,goToReal,step,realIndex})
 }
 rails.forEach(setupInfiniteRail)
+let railWidth=innerWidth
 addEventListener('resize',()=>{
+ // Browser toolbar changes resize the visual viewport without changing rail width.
+ if(innerWidth===railWidth)return
+ railWidth=innerWidth
  rails.forEach(r=>{
   const c=railControllers.get(r)
   if(c)c.goToReal(c.realIndex(),false)
