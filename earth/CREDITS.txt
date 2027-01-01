@@ -1,0 +1,7 @@
+Earth · Solar System Scope — Earth Day Map, Earth Night Map, Earth Clouds (2K)
+https://www.solarsystemscope.com/textures/
+CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+Sources: https://www.solarsystemscope.com/textures/download/2k_earth_daymap.jpg
+https://www.solarsystemscope.com/textures/download/2k_earth_nightmap.jpg
+https://www.solarsystemscope.com/textures/download/2k_earth_clouds.jpg
+At Scale adaptation: WebP conversion, cloud downsampling, shader lighting, atmosphere and independent cloud rotation.
