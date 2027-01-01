@@ -8,6 +8,7 @@
  const aniso=gl.getExtension('EXT_texture_filter_anisotropic')||gl.getExtension('MOZ_EXT_texture_filter_anisotropic')||gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic')
  const maxAniso=aniso?Math.min(8,gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)):1
 
+ const gradients=gl.getExtension('OES_standard_derivatives')&&gl.getExtension('EXT_shader_texture_lod')
  const program=gl.createProgram()
  function attach(type,source){
   const shader=gl.createShader(type)
@@ -20,7 +21,12 @@
  varying vec2 uv;
  void main(){uv=xy; gl_Position=vec4(xy,0.,1.);}`)
 
- attach(gl.FRAGMENT_SHADER,`precision highp float;
+ attach(gl.FRAGMENT_SHADER,`${gradients?`
+ #extension GL_OES_standard_derivatives : enable
+ #extension GL_EXT_shader_texture_lod : enable
+ #define WRAPPED_GRADIENTS
+ `:''}
+ precision highp float;
  varying vec2 uv;
  uniform float yaw, cloudShift, aa;
  uniform vec3 sunDir;
@@ -51,7 +57,8 @@
   float cp=cos(pitch), sp=sin(pitch);
   vec3 np=vec3(n.x, cp*n.y+sp*n.z, -sp*n.y+cp*n.z);
 
-  float u=fract(.545+atan(np.x,np.z)/6.2831853-yaw);
+  // Keep longitude continuous. REPEAT wraps samples after mip selection.
+  float u=.545+atan(np.x,np.z)/6.2831853-yaw;
   float v=.5-asin(clamp(np.y,-1.,1.))/3.14159265;
   vec2 coord=vec2(u,v);
 
@@ -59,8 +66,21 @@
   float day=smoothstep(-.14,.20,sun);
   float twilight=exp(-pow((sun+.02)*7.5,2.));
 
-  vec3 albedo=texture2D(land,coord).rgb;
-  float clouds=texture2D(cloud,vec2(fract(coord.x-cloudShift),coord.y)).r;
+  vec2 cloudCoord=coord-vec2(cloudShift,0.);
+  // atan itself jumps one full turn behind the visible pole. Use the
+  // shortest longitude difference for all three layers at that cut.
+  #ifdef WRAPPED_GRADIENTS
+   vec2 dx=dFdx(coord), dy=dFdy(coord);
+   dx.x-=floor(dx.x+.5);
+   dy.x-=floor(dy.x+.5);
+   vec3 albedo=texture2DGradEXT(land,coord,dx,dy).rgb;
+   float clouds=texture2DGradEXT(cloud,cloudCoord,dx,dy).r;
+   vec3 lights=texture2DGradEXT(city,coord,dx,dy).rgb;
+  #else
+   vec3 albedo=texture2D(land,coord).rgb;
+   float clouds=texture2D(cloud,cloudCoord).r;
+   vec3 lights=texture2D(city,coord).rgb;
+  #endif
 
   // Subtle ocean specular glint derived from blue-dominant ocean pixels
   float ocean=smoothstep(.04,.18,albedo.b-max(albedo.r,albedo.g)*.92)*(1.-clouds*.85);
@@ -69,7 +89,7 @@
 
   float diff=.26+.94*pow(max(0.,sun),.78);
   vec3 dayCol=mix(albedo,vec3(1.),clouds*.92)*diff+vec3(1.,.96,.88)*spec;
-  vec3 nightCol=texture2D(city,coord).rgb*vec3(1.38,1.06,.76)*(1.-clouds*.55)+dayCol*.06;
+  vec3 nightCol=lights*vec3(1.38,1.06,.76)*(1.-clouds*.55)+dayCol*.06;
 
   // Warm sunset/sunrise scattering right along the terminator
   vec3 sunset=vec3(1.,.34,.12)*twilight*.18*(1.-clouds*.35);
@@ -100,16 +120,20 @@
   gl.activeTexture(gl.TEXTURE0+i)
   const tex=textures[i]||(textures[i]=gl.createTexture())
   gl.bindTexture(gl.TEXTURE_2D,tex)
-  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,img)
-  const isPOT=(img.width&(img.width-1))===0&&(img.height&(img.height-1))===0
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,isPOT?gl.REPEAT:gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
-  if(isPOT){
-   gl.generateMipmap(gl.TEXTURE_2D)
-   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
-  }else{
-   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
+  // WebGL 1 requires power-of-two dimensions for horizontal REPEAT.
+  // Only the 1280x640 cloud layer needs a temporary upload surface.
+  if((img.width&(img.width-1))||(img.height&(img.height-1))){
+   const surface=document.createElement('canvas')
+   surface.width=2**Math.ceil(Math.log2(img.width))
+   surface.height=2**Math.ceil(Math.log2(img.height))
+   surface.getContext('2d').drawImage(img,0,0,surface.width,surface.height)
+   img=surface
   }
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,img)
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT)
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
+  gl.generateMipmap(gl.TEXTURE_2D)
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)
   if(aniso)gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,maxAniso)
   gl.uniform1i(gl.getUniformLocation(program,['land','city','cloud'][i]),i)
@@ -117,7 +141,7 @@
 
  await Promise.all(['daymap','nightmap','clouds'].map(async(k,i)=>{
   const img=new Image()
-  img.src=window.localEarth?.[i]||'earth/'+k+'.webp'
+  img.src=window.localEarth?.[i]||(window.earthTexture?await window.earthTexture('earth/'+k):'earth/'+k+'.webp')
   await img.decode()
   uploadTex(i,img)
  }))
@@ -252,7 +276,7 @@
  new IntersectionObserver(([e])=>{
   visible=e.isIntersecting
   if(visible){
-   maybeUpgradeHQ()
+   if(!document.documentElement.hasAttribute('data-webp-only'))maybeUpgradeHQ()
    wake()
   }else{
    cancelAnimationFrame(frame);frame=0

@@ -650,6 +650,7 @@ $('#portrait').onclick=()=>openDialog(profile)
 // Read the original alpha channel only when the enlarged portrait is tapped.
 profile.querySelector('.progressive').onclick=e=>{
  const portraitImage=e.currentTarget.lastElementChild
+ if(!portraitImage.naturalWidth)return
  const box=portraitImage.getBoundingClientRect()
  const x=Math.floor((e.clientX-box.left)*portraitImage.naturalWidth/box.width)
  const y=Math.floor((e.clientY-box.top)*portraitImage.naturalHeight/box.height)
@@ -700,11 +701,13 @@ function buildViewerDots(){
 function syncViewerSlides(){
  // Move the decoded frame along with its photo when the track recenters.
  const frames=new Map(slides.map(slide=>slide.firstElementChild).filter(Boolean).map(el=>[el.dataset.key,el]))
- slides.forEach((slide,i)=>{
-  const n=photo+i-1,key=photoKey(n)
+ // Start the visible photo before the two neighbors.
+ for(const i of [1,2,0]){
+  const slide=slides[i],n=photo+i-1,key=photoKey(n)
   const frame=frames.get(key)||galleryFrame(key,photoAlt(n))
   if(slide.firstElementChild!==frame)slide.replaceChildren(frame)
- })
+ }
+ prioritizeGallery(slides)
  window.refreshLevels?.()
  if(vDots){
   const dots=[...vDots.children]
@@ -865,7 +868,7 @@ const loader=new IntersectionObserver(entries=>{
  if(!entries.some(e=>e.isIntersecting))return
  loader.disconnect()
  const script=document.createElement('script')
- script.src='globe.js'
+ script.src='globe.js?v=78696eb0700c4a8e'
  document.head.append(script)
 },{rootMargin:'400px'})
 loader.observe($('#C02'))
