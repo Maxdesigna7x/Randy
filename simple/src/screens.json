@@ -1,0 +1,98 @@
+{
+  "E01": [
+    {
+      "src": "screens/E01-1.webp",
+      "label": "Desktop & ArcMenu"
+    },
+    {
+      "src": "screens/E01-2.webp",
+      "label": "App Launcher"
+    },
+    {
+      "src": "screens/E01-3.webp",
+      "label": "Resource Sidebar"
+    }
+  ],
+  "E02": [
+    {
+      "src": "screens/E02-1.webp",
+      "label": "Tabbed View"
+    },
+    {
+      "src": "screens/E02-2.webp",
+      "label": "Grid View"
+    },
+    {
+      "src": "screens/E02-3.webp",
+      "label": "Light Theme"
+    }
+  ],
+  "E03": [
+    {
+      "src": "screens/E03-1.webp",
+      "label": "CPU Telemetry"
+    },
+    {
+      "src": "screens/E03-2.webp",
+      "label": "Applications"
+    },
+    {
+      "src": "screens/E03-3.webp",
+      "label": "Memory"
+    }
+  ],
+  "E04": [
+    {
+      "src": "screens/E04-1.webp",
+      "label": "Split Preview"
+    },
+    {
+      "src": "screens/E04-2.webp",
+      "label": "Reading Mode"
+    },
+    {
+      "src": "screens/E04-3.webp",
+      "label": "Search & Edit"
+    }
+  ],
+  "E05": [
+    {
+      "src": "screens/E05-1.webp",
+      "label": "RGB Controller"
+    }
+  ],
+  "E06": [
+    {
+      "src": "screens/E06-1.webp",
+      "label": "Calculator"
+    }
+  ],
+  "E08": [
+    {
+      "src": "screens/E08-1.webp",
+      "label": "Batch Queue"
+    },
+    {
+      "src": "screens/E08-2.webp",
+      "label": "Dropzone"
+    }
+  ],
+  "E09": [
+    {
+      "src": "screens/E09-1.webp",
+      "label": "Downloads"
+    }
+  ],
+  "E07": [
+    {
+      "src": "screens/E07-1.webp",
+      "label": "Terminal Zero"
+    }
+  ],
+  "D05": [
+    {
+      "src": "screens/D05-1.webp",
+      "label": "Visual Workspace"
+    }
+  ]
+}

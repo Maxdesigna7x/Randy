@@ -1,0 +1,1 @@
+{"name":"at-scale-image-edition","type":"module","version":"1.0.0","private":true,"scripts":{"build":"node build.mjs","start":"python -m http.server 4331 --bind 127.0.0.1 --directory dist"}}
